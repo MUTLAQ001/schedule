@@ -1,6 +1,6 @@
 javascript:(function() {
     'use strict';
-    const VIEWER_URL = "https://mutlaq001.github.io/schedule/";
+    const VIEWER_URL = "https://mutlaq1.com/qu-schedule/";
     const TEMP_STORAGE_KEY = 'temp_qu_schedule_data';
 
     function parseTimeDetails(detailsRaw) {
