@@ -25,51 +25,112 @@ javascript:(function() {
         return { timeText: 'غير محدد', location: loc };
     }
 
-    function extractCourses(rows) {
-        const coursesData = [];
-        let lastTheoreticalCourse = null;
-        const getVal = (row, th) => {
-            let cell = row.querySelector(`td[data-th=" ${th} "]`) || row.querySelector(`td[data-th="${th}"]`) || row.querySelector(`td[data-th*="${th}"]`);
+    const hiddenVal = (row, suffix) => {
+        const el = row.querySelector(`input[type="hidden"][id$=":${suffix}"]`);
+        return el && el.value ? el.value.trim() : '';
+    };
+
+    const txt = (row, sel) => {
+        const el = row.querySelector(sel);
+        return el ? el.textContent.trim() : '';
+    };
+
+    function readOldRow(row) {
+        const getVal = (th) => {
+            const cell = row.querySelector(`td[data-th=" ${th} "]`) || row.querySelector(`td[data-th="${th}"]`) || row.querySelector(`td[data-th*="${th}"]`);
             return cell ? cell.textContent.trim() : '';
         };
-        rows.forEach(row => {
-            const code = getVal(row, 'رمز المقرر');
-            const name = getVal(row, 'اسم المقرر');
-            const section = getVal(row, 'الشعبة');
-            if (name && code && section) {
-                if (lastTheoreticalCourse && code !== lastTheoreticalCourse.code) {
-                    lastTheoreticalCourse = null;
-                }
-                let hours = getVal(row, 'الساعات');
-                let type = getVal(row, 'النشاط');
-                const status = getVal(row, 'الحالة');
-                const campus = getVal(row, 'المقر');
-                const instructor = row.querySelector('input[type="hidden"][id$=":instructor"]')?.value.trim();
-                const detailsRaw = row.querySelector('input[type="hidden"][id$=":section"]')?.value.trim();
-                let examPeriodId = row.querySelector('input[type="hidden"][id$=":examPeriod"]')?.value.trim();
-                const isPractical = type && (type.includes('عملي') || type.includes('تدريب') || type.includes('تمارين'));
-                if (isPractical && (!hours || hours.trim() === '0' || hours.trim() === '') && lastTheoreticalCourse && lastTheoreticalCourse.code === code) {
-                    hours = lastTheoreticalCourse.hours;
-                    examPeriodId = lastTheoreticalCourse.examPeriodId;
-                }
-                const timeDetails = parseTimeDetails(detailsRaw);
-                const courseInfo = { code, name, section, time: timeDetails.timeText, location: timeDetails.location, instructor: instructor || 'غير محدد', examPeriodId: examPeriodId || null, hours: hours || '0', type: type || 'نظري', status: status || 'غير معروف', campus: campus || 'غير معروف' };
-                coursesData.push(courseInfo);
-                if (!isPractical) {
-                    lastTheoreticalCourse = { code: courseInfo.code, hours: courseInfo.hours, examPeriodId: examPeriodId };
-                }
+        return {
+            code: getVal('رمز المقرر'),
+            name: getVal('اسم المقرر'),
+            section: getVal('الشعبة'),
+            hours: getVal('الساعات'),
+            type: getVal('النشاط'),
+            status: getVal('الحالة'),
+            campus: getVal('المقر'),
+            instructor: hiddenVal(row, 'instructor'),
+            detailsRaw: hiddenVal(row, 'section'),
+            examPeriodId: hiddenVal(row, 'examPeriod')
+        };
+    }
+
+    function readNewRow(row) {
+        const d = row.dataset || {};
+        const article = row.closest('article.tcCrs');
+        let status = txt(row, '.c-st .ps span') || txt(row, '.c-st');
+        if (!status) {
+            const ps = row.querySelector('.c-st .ps');
+            if (ps) status = ps.classList.contains('closed') ? 'مغلقة' : (ps.classList.contains('open') ? 'مفتوحة' : '');
+        }
+        let campus = txt(row, '.ocSrc .ocCamp');
+        if (!campus && article) {
+            const loc = article.querySelector('.tcMeta .hgi-location-01');
+            if (loc && loc.parentElement) campus = loc.parentElement.textContent.trim();
+        }
+        return {
+            code: (d.code || txt(row, '.ocSrc .ocCode') || (article && article.dataset.code) || '').trim(),
+            name: (d.name || txt(row, '.ocSrc .ocName') || (article ? txt(article, '.tcTitle .nm') : '')).trim(),
+            section: (d.sec || txt(row, '.ocSec')).trim(),
+            hours: (d.hrs || txt(row, '.ocSrc .ocHrs')).trim(),
+            type: (d.act || txt(row, '.ocAct')).trim(),
+            status,
+            campus,
+            instructor: hiddenVal(row, 'instructor'),
+            detailsRaw: hiddenVal(row, 'section'),
+            examPeriodId: hiddenVal(row, 'examPeriod')
+        };
+    }
+
+    function buildCourses(rawRows) {
+        const coursesData = [];
+        let lastTheoreticalCourse = null;
+        rawRows.forEach(r => {
+            const { code, name, section } = r;
+            if (!(name && code && section)) return;
+            if (lastTheoreticalCourse && code !== lastTheoreticalCourse.code) lastTheoreticalCourse = null;
+            let hours = r.hours;
+            let examPeriodId = r.examPeriodId;
+            const type = r.type;
+            const isPractical = type && (type.includes('عملي') || type.includes('تدريب') || type.includes('تمارين'));
+            if (isPractical && lastTheoreticalCourse && lastTheoreticalCourse.code === code) {
+                if (!hours || hours.trim() === '0' || hours.trim() === '') hours = lastTheoreticalCourse.hours;
+                if (!examPeriodId) examPeriodId = lastTheoreticalCourse.examPeriodId;
             }
+            const timeDetails = parseTimeDetails(r.detailsRaw);
+            const courseInfo = {
+                code,
+                name,
+                section,
+                time: timeDetails.timeText,
+                location: timeDetails.location,
+                instructor: r.instructor || 'غير محدد',
+                examPeriodId: examPeriodId || null,
+                hours: hours || '0',
+                type: type || 'نظري',
+                status: r.status || 'غير معروف',
+                campus: r.campus || 'غير معروف'
+            };
+            coursesData.push(courseInfo);
+            if (!isPractical) lastTheoreticalCourse = { code: courseInfo.code, hours: courseInfo.hours, examPeriodId: examPeriodId };
         });
         return coursesData;
     }
 
+    function collectRows() {
+        const newRows = document.querySelectorAll('.ocSRow');
+        if (newRows.length > 0) return Array.from(newRows).map(readNewRow);
+        const oldRows = document.querySelectorAll('tr.ROW1, tr.ROW2');
+        if (oldRows.length > 0) return Array.from(oldRows).map(readOldRow);
+        return [];
+    }
+
     setTimeout(() => {
-        const courseRows = document.querySelectorAll('tr.ROW1, tr.ROW2');
-        if (courseRows.length === 0) {
+        const rawRows = collectRows();
+        if (rawRows.length === 0) {
             alert("فشل استخراج البيانات.\n\nلم يتم العثور على أي مقررات.\n\nتأكد من أنك في صفحة 'المقررات المطروحة' بعد أن تقوم بالبحث.");
             return;
         }
-        const courses = extractCourses(courseRows);
+        const courses = buildCourses(rawRows);
         if (courses && courses.length > 0) {
             sessionStorage.setItem(TEMP_STORAGE_KEY, JSON.stringify(courses));
             const viewerWindow = window.open(VIEWER_URL, 'QU_Schedule_Viewer');
