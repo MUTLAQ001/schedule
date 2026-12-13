@@ -54,6 +54,20 @@ javascript:(function() {
         };
     }
 
+    let cachedCampus = null;
+    function pageCampus() {
+        if (cachedCampus !== null) return cachedCampus;
+        cachedCampus = '';
+        const icons = document.querySelectorAll('main .hgi-location-01, .hgi-location-01');
+        for (const ic of icons) {
+            const box = ic.parentElement;
+            if (!box || box.closest('.ocSRow')) continue;
+            const b = box.querySelector('b');
+            if (b && b.textContent.trim()) { cachedCampus = b.textContent.trim(); break; }
+        }
+        return cachedCampus;
+    }
+
     function readNewRow(row) {
         const d = row.dataset || {};
         const article = row.closest('article.tcCrs');
@@ -67,16 +81,18 @@ javascript:(function() {
             const loc = article.querySelector('.tcMeta .hgi-location-01');
             if (loc && loc.parentElement) campus = loc.parentElement.textContent.trim();
         }
+        if (!campus) campus = pageCampus();
+        const timesEl = row.querySelector('input.ocTimesV');
         return {
-            code: (d.code || txt(row, '.ocSrc .ocCode') || (article && article.dataset.code) || '').trim(),
+            code: (d.code || txt(row, '.ocSrc .ocCode') || (article && article.dataset.code) || '').replace(/\s+/g, ' ').trim(),
             name: (d.name || txt(row, '.ocSrc .ocName') || (article ? txt(article, '.tcTitle .nm') : '')).trim(),
             section: (d.sec || txt(row, '.ocSec')).trim(),
             hours: (d.hrs || txt(row, '.ocSrc .ocHrs')).trim(),
             type: (d.act || txt(row, '.ocAct')).trim(),
             status,
             campus,
-            instructor: hiddenVal(row, 'instructor'),
-            detailsRaw: hiddenVal(row, 'section'),
+            instructor: hiddenVal(row, 'instructor') || txt(row, '.ocIns'),
+            detailsRaw: hiddenVal(row, 'section') || (timesEl && timesEl.value ? timesEl.value.trim() : ''),
             examPeriodId: hiddenVal(row, 'examPeriod')
         };
     }
@@ -121,7 +137,15 @@ javascript:(function() {
         if (newRows.length > 0) return Array.from(newRows).map(readNewRow);
         const oldRows = document.querySelectorAll('tr.ROW1, tr.ROW2');
         if (oldRows.length > 0) return Array.from(oldRows).map(readOldRow);
-        return [];
+        const seen = new Set();
+        const out = [];
+        document.querySelectorAll('input[type="hidden"][id$=":section"]').forEach(inp => {
+            const box = inp.closest('[data-sec]') || inp.closest('tr') || inp.parentElement;
+            if (!box || seen.has(box)) return;
+            seen.add(box);
+            out.push(box.dataset && box.dataset.sec ? readNewRow(box) : readOldRow(box));
+        });
+        return out;
     }
 
     setTimeout(() => {
